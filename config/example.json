@@ -1,0 +1,11 @@
+{
+  "note": "Copy to ~/.vps-guard/config.json and edit. Your file is never part of this repo.",
+  "host": "198.51.100.10",
+  "user": "root",
+  "identity": "~/.ssh/id_ed25519",
+  "ssh_alias": null,
+  "port_range": [8000, 8999],
+  "health_path": "/",
+  "health_timeout": 8,
+  "skip_domains": []
+}

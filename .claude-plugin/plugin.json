@@ -1,0 +1,28 @@
+{
+  "name": "vps-guard",
+  "version": "0.1.0",
+  "displayName": "VPS Guard",
+  "description": "Make a multi-app VPS safe to change from an agent. Reads the ports actually in use before one is chosen, tests nginx before it is ever reloaded, and after a reload proves every site still answers — rolling the config back automatically when one does not. Read-only by default; connection details stay in your own config file and no credentials are stored.",
+  "author": {
+    "name": "Teerapol Kittikanjanaruk",
+    "url": "https://github.com/TeeScape"
+  },
+  "license": "MIT",
+  "keywords": [
+    "nginx",
+    "devops",
+    "deployment",
+    "systemd",
+    "vps",
+    "mcp",
+    "rollback"
+  ],
+  "mcpServers": {
+    "vps-guard": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/vps-guard-server.py"
+      ]
+    }
+  }
+}

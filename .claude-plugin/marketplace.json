@@ -1,0 +1,27 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "vps-guard",
+  "description": "VPS Guard: change nginx on a multi-site box without taking the other sites down.",
+  "owner": {
+    "name": "Teerapol Kittikanjanaruk",
+    "url": "https://github.com/TeeScape"
+  },
+  "plugins": [
+    {
+      "name": "vps-guard",
+      "source": "./",
+      "version": "0.1.0",
+      "description": "Make a multi-app VPS safe to change from an agent. Reads the ports actually in use before one is chosen, tests nginx before it is ever reloaded, and after a reload proves every site still answers — rolling the config back automatically when one does not. Read-only by default; connection details stay in your own config file and no credentials are stored.",
+      "author": {
+        "name": "Teerapol Kittikanjanaruk"
+      },
+      "category": "deployment",
+      "keywords": [
+        "nginx",
+        "devops",
+        "deployment",
+        "rollback"
+      ]
+    }
+  ]
+}
