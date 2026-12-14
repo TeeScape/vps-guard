@@ -1,6 +1,6 @@
 ---
 name: vps-guard
-description: Inspect and safely change a multi-site VPS — nginx configs, systemd services, ports, TLS certificates — without taking the other sites down. Use before picking a port for a new app, before and after any nginx change, when a site is down, when a certificate may be expiring, or when deploying. Triggers on "deploy", "nginx", "is the site up", "which port", "restart the service", "certificate expiring", "เว็บล่ม", "deploy ขึ้น VPS", "พอร์ตไหนว่าง", "nginx พัง", "ต่ออายุ cert".
+description: Inspect and safely change a multi-site VPS — nginx configs, systemd services, ports, TLS certificates — without taking the other sites down. Use before picking a port for a new app, before and after any nginx change, when a site is down, when a certificate may be expiring, or when deploying. Triggers on "deploy", "nginx", "is the site up", "which port", "restart the service", "certificate expiring", "เว็บล่ม", "deploy ขึ้น VPS", "deploy แอป", "rollback", "พอร์ตไหนว่าง", "nginx พัง", "ต่ออายุ cert".
 ---
 
 # VPS Guard
@@ -31,12 +31,53 @@ broke**. Report that rollback to the user plainly — it means the config was wr
 **`service_control`** defaults to `action: "status"`, which is read-only. `restart`, `start` and
 `stop` act on production and are only for a unit the user has named.
 
+## Deploying an app: `deploy_app` / `deploy_rollback`
+
+The project describes itself in `deploy.json` at its root:
+
+```json
+{
+  "name": "myapp",                       // unit + folder name, [a-z0-9-]
+  "kind": "python",                      // python | php | static
+  "source": "backend",                   // local folder to upload (default ".")
+  "port": 8420,                          // python only — take it from next_free_port
+  "start": "uvicorn main:app --host 127.0.0.1 --port {port}",
+  "domain": "myapp.example.com", "aliases": ["www.myapp.example.com"],
+  "env_file": ".env",                    // piped to <remote_dir>/.env, mode 600, never shown
+  "health_path": "/health",              // must answer non-5xx on 127.0.0.1:<port>
+  "exclude": ["data/", "uploads/"],      // also protects those folders on the server from --delete
+  "nginx": "auto",                       // auto | null | "path/in/project.nginx"
+  "tls": true,                           // certbot when there is no cert yet (needs certbot_email in config)
+  "service": {"user": "deploy", "nice": 10, "cpu_weight": 40, "memory_max": "2G"}
+}
+```
+
+Defaults follow the box: python → `/home/deploy/<name>/backend` + `.venv` beside it; php/static →
+`/var/www/<domain>`. `remote_dir` overrides, but must contain the app name or domain.
+
+1. `deploy_app` with no mode = **plan only, changes nothing**: rsync changes, unit + nginx diffs,
+   steps, and BLOCKERS. Show the user the plan.
+2. Blockers you will meet, and what they mean:
+   - port in use by something that is not this app's unit → pick another with `next_free_port`
+   - the live unit was not written by vps-guard → `"unit": "keep"` (deploy code, only restart) or
+     `"unit": "replace"`; never replace a hand-tuned unit without asking
+   - rsync would delete more than 10 files → the source folder is probably wrong; only set
+     `"allow_mass_delete": true` when the user confirms
+   - nginx file would drop certbot's TLS blocks → copy the live file into the project and edit that
+3. `mode: "apply"` only after the user agreed to **this** deploy. If the app does not come up, the
+   old code + unit are restored automatically; report that plainly with the log lines.
+4. `deploy_rollback` (plan first, then `mode: "apply"`) puts the code + unit back to an earlier
+   backup. It does not touch nginx.
+
+Not covered: node/pm2 apps, and apps mounted under another site's path (e.g. `/advisory/api/`) —
+for those set `"nginx": null` and change the parent site with `nginx_apply`.
+
 ## How to work
 
 1. Start with `site_status`. If something is already down, say so before changing anything —
    otherwise a pre-existing failure gets blamed on your change.
-2. For a new app: `next_free_port`, then write the config, then `nginx_apply` in test mode, show
-   the user the diff, and only then apply.
+2. For a new app: `next_free_port`, write `deploy.json`, run `deploy_app` (plan), show the user the
+   plan, and only then apply.
 3. After any change, `site_status` again and report the before/after.
 4. Never edit nginx by hand over ssh when `nginx_apply` can do it — the hand path has no backup,
    no verification and no rollback.

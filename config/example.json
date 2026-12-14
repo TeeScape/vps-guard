@@ -4,8 +4,13 @@
   "user": "root",
   "identity": "~/.ssh/id_ed25519",
   "ssh_alias": null,
-  "port_range": [8000, 8999],
+  "port_range": [
+    8000,
+    8999
+  ],
   "health_path": "/",
   "health_timeout": 8,
-  "skip_domains": []
+  "skip_domains": [],
+  "certbot_email": "you@example.com",
+  "max_deletes": 10
 }

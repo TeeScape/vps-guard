@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+S="$FAKE_ROOT/state"; host=""; url=""
+while [ $# -gt 0 ]; do
+  case "$1" in -H) host=${2#Host: }; shift 2 ;; -o|-w|-m|--max-time|-A) shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac
+done
+case "$url" in
+  http://127.0.0.1:*) port=${url#http://127.0.0.1:}; port=${port%%/*}; [ -f "$S/port-$port" ] && printf 200 || printf 000 ;;
+  *) [ -f "$S/down-$host" ] && printf 000 || printf 200 ;;
+esac

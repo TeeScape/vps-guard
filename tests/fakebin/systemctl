@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+S="$FAKE_ROOT/state"; mkdir -p "$S"; U="$FAKE_ROOT/etc/systemd/system"
+echo "systemctl $*" >> "$S/calls.log"
+quiet=0; args=(); for a in "$@"; do [ "$a" = --quiet ] && quiet=1 || args+=("$a"); done
+set -- "${args[@]}"
+cmd=$1; unit=${2:-}
+case "$cmd" in
+  daemon-reload|enable|disable) exit 0 ;;
+  is-active) st=$(cat "$S/$unit" 2>/dev/null || echo inactive); [ $quiet = 1 ] || echo "$st"; [ "$st" = active ] ;;
+  reload)
+    rm -f "$S"/down-*
+    for f in "$FAKE_ROOT"/etc/nginx/sites-enabled/*; do
+      [ -e "$f" ] || continue
+      grep -o 'BREAKS:[a-z0-9.-]*' "$f" | cut -d: -f2 | while read -r d; do touch "$S/down-$d"; done
+    done ;;
+  restart|start)
+    for p in "$S"/port-*; do [ -f "$p" ] && [ "$(cat "$p")" = "$unit" ] && rm -f "$p"; done
+    if grep -q FAILSTART "$U/$unit" 2>/dev/null; then echo failed > "$S/$unit"; exit 0; fi
+    [ -f "$U/$unit" ] || { echo failed > "$S/$unit"; exit 1; }
+    echo active > "$S/$unit"
+    port=$(grep -o -- '--port [0-9]*' "$U/$unit" | awk '{print $2}')
+    [ -n "$port" ] && echo "$unit" > "$S/port-$port" ;;
+  stop)
+    echo inactive > "$S/$unit"
+    for p in "$S"/port-*; do [ -f "$p" ] && [ "$(cat "$p")" = "$unit" ] && rm -f "$p"; done ;;
+  status) echo "fake status $unit" ;;
+  show) u="${@: -1}"; [ "$(cat "$S/$u" 2>/dev/null)" = active ] && echo 1 || echo 0 ;;
+esac
+exit 0

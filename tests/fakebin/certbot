@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+echo "certbot $*" >> "$FAKE_ROOT/state/calls.log"
+while [ $# -gt 0 ]; do [ "$1" = -d ] && mkdir -p "$FAKE_ROOT/etc/letsencrypt/live/$2"; shift; done

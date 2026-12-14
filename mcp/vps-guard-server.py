@@ -18,14 +18,18 @@ logging goes to stderr.
 """
 
 import base64
+from shlex import quote as shlex_quote
 import json
 import os
 import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import deploy  # noqa: E402
+
 SERVER_NAME = "vps-guard"
-SERVER_VERSION = "0.1.0"
+SERVER_VERSION = "0.2.0"
 SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 LATEST_PROTOCOL = SUPPORTED_PROTOCOLS[0]
 
@@ -34,6 +38,24 @@ ROOT = os.path.dirname(HERE)
 CONFIG_PATH = os.environ.get("VPS_GUARD_CONFIG") or os.path.expanduser("~/.vps-guard/config.json")
 
 SSH_TIMEOUT = 90
+
+# Every remote path the tools touch. Overridable under "paths" in the config
+# (the tests point them into a scratch directory).
+DEFAULT_PATHS = {
+    "apps_root": "/home/deploy",
+    "www_root": "/var/www",
+    "systemd_dir": "/etc/systemd/system",
+    "nginx_available": "/etc/nginx/sites-available",
+    "nginx_enabled": "/etc/nginx/sites-enabled",
+    "letsencrypt_live": "/etc/letsencrypt/live",
+    "backups": "/var/backups/vps-guard",
+}
+
+
+def paths(cfg=None):
+    p = dict(DEFAULT_PATHS)
+    p.update((cfg or load_config()).get("paths") or {})
+    return p
 
 
 def log(msg):
@@ -52,18 +74,23 @@ def load_config():
     return cfg
 
 
-def ssh(script, timeout=SSH_TIMEOUT):
-    """Run a bash script on the server. Read-only unless the script says otherwise."""
-    cfg = load_config()
+def ssh_parts(cfg=None):
+    """(ssh argv without the destination, destination) — shared by ssh() and rsync -e."""
+    cfg = cfg or load_config()
     base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "StrictHostKeyChecking=accept-new"]
     if cfg.get("ssh_alias"):
-        base.append(cfg["ssh_alias"])
-    else:
-        ident = os.path.expanduser(cfg.get("identity") or "~/.ssh/id_ed25519")
-        if os.path.isfile(ident):
-            base += ["-i", ident]
-        base.append("%s@%s" % (cfg.get("user", "root"), cfg["host"]))
+        return base, cfg["ssh_alias"]
+    ident = os.path.expanduser(cfg.get("identity") or "~/.ssh/id_ed25519")
+    if os.path.isfile(ident):
+        base += ["-i", ident]
+    return base, "%s@%s" % (cfg.get("user", "root"), cfg["host"])
+
+
+def ssh(script, timeout=SSH_TIMEOUT):
+    """Run a bash script on the server. Read-only unless the script says otherwise."""
+    base, dest = ssh_parts()
+    base = base + [dest]
     try:
         proc = subprocess.run(base + ["bash", "-s"], input=script,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -286,10 +313,9 @@ def tool_nginx_apply(args):
     if not isinstance(content, str) or not content.strip():
         raise ValueError("content is required")
 
+    P = paths()
     b64 = base64.b64encode(content.encode("utf-8")).decode("ascii")
-    stamp = str(int(time.time()))
-    target = "/etc/nginx/sites-available/%s" % filename
-    backup = "/var/backups/vps-guard/%s.%s" % (filename, stamp)
+    target = "%s/%s" % (P["nginx_available"], filename)
 
     if mode == "test":
         out = ssh(r'''
@@ -311,6 +337,19 @@ nginx -t 2>&1 | tail -2
                 "mode=test — nothing was written or reloaded.\n\n" + out.strip() +
                 "\n\nTo apply for real, call again with mode='apply' once the user agrees."}],
                 "structuredContent": {"applied": False}}
+    if mode != "apply":
+        raise ValueError("mode must be 'test' or 'apply'")
+    return apply_nginx(filename, content, bool(args.get("enable")))
+
+
+def apply_nginx(filename, content, enable):
+    """Write, nginx -t, reload, verify every site; restore the old file on any failure."""
+    P = paths()
+    b64 = base64.b64encode(content.encode("utf-8")).decode("ascii")
+    stamp = "%d-%d" % (int(time.time()), os.getpid())
+    target = "%s/%s" % (P["nginx_available"], filename)
+    backup = "%s/%s.%s" % (P["backups"], filename, stamp)
+    link = "%s/%s" % (P["nginx_enabled"], filename)
 
     before = health(load_config().get("health_timeout", 8))
     before_ok = {d for d, c in before.items() if healthy(c)}
@@ -318,7 +357,9 @@ nginx -t 2>&1 | tail -2
 
     script = r'''
 set -u
-mkdir -p /var/backups/vps-guard
+mkdir -p '%(backups)s'
+had_link=0; [ -e '%(link)s' ] || [ -L '%(link)s' ] && had_link=1
+echo "HADLINK $had_link $(readlink '%(link)s' 2>/dev/null)"
 if [ -f '%(target)s' ]; then cp -a '%(target)s' '%(backup)s'; echo "BACKUP %(backup)s"; else echo "BACKUP none"; fi
 echo '%(b64)s' | base64 -d > '%(target)s'
 %(enable)s
@@ -329,10 +370,10 @@ if nginx -t >/dev/null 2>&1; then
 else
   echo "TEST failed"
   if [ -f '%(backup)s' ]; then cp -a '%(backup)s' '%(target)s'; echo "RESTORED from backup"; else rm -f '%(target)s'; echo "RESTORED by removing the new file"; fi
+  [ "$had_link" = 0 ] && rm -f '%(link)s'
 fi
-''' % {"target": target, "backup": backup, "b64": b64,
-       "enable": ("ln -sf '%s' /etc/nginx/sites-enabled/%s" % (target, filename))
-                 if args.get("enable") else ""}
+''' % {"target": target, "backup": backup, "b64": b64, "backups": P["backups"], "link": link,
+       "enable": ("ln -sfn '%s' '%s'" % (target, link)) if enable else ""}
 
     out = ssh(script)
     if "TEST failed" in out:
@@ -345,10 +386,22 @@ fi
     broke = sorted(d for d in before_ok if not healthy(after.get(d, "000")))
 
     if broke:
+        had = ""
+        for line in out.splitlines():
+            if line.startswith("HADLINK "):
+                had = line
+        parts = had.split(" ", 2)
+        if len(parts) >= 2 and parts[1] == "1" and len(parts) == 3 and parts[2].strip():
+            relink = "ln -sfn %s '%s'" % (shlex_quote(parts[2].strip()), link)
+        elif len(parts) >= 2 and parts[1] == "1":
+            relink = ":"
+        else:
+            relink = "rm -f '%s'" % link
         restore = ssh(r'''
 if [ -f '%(backup)s' ]; then cp -a '%(backup)s' '%(target)s'; else rm -f '%(target)s'; fi
+%(relink)s
 nginx -t >/dev/null 2>&1 && systemctl reload nginx && echo "ROLLED BACK and reloaded" || echo "ROLLBACK RELOAD FAILED"
-''' % {"target": target, "backup": backup})
+''' % {"target": target, "backup": backup, "link": link, "relink": relink})
         recheck = health()
         still = sorted(d for d in before_ok if not healthy(recheck.get(d, "000")))
         return {"content": [{"type": "text", "text":
@@ -391,10 +444,90 @@ def tool_service_control(args):
             "isError": bool(broke)}
 
 
-HANDLERS = {"site_status": tool_site_status, "port_map": tool_port_map,
+DEPLOY_TOOLS = [
+    {
+        "name": "deploy_app",
+        "title": "Deploy one app to the VPS, with automatic rollback",
+        "description": (
+            "Deploy the project described by <project_dir>/deploy.json (kind python, php or static). "
+            "mode defaults to 'test', which changes NOTHING and returns the plan: port check, rsync "
+            "changes, systemd unit and nginx diffs, and every step apply would take, plus blockers.\n\n"
+            "mode='apply' (only after the user agreed to this deploy): snapshot every site's health, back "
+            "up the app folder and unit, rsync, write .env (piped, never shown), venv + pip when "
+            "requirements changed, install/restart the unit and wait until the app answers on "
+            "127.0.0.1:<port>. If it does not come up, the old code and unit are restored and the old "
+            "service restarted. Then nginx goes through the same test/reload/verify/rollback as "
+            "nginx_apply ('auto' writes a site only when none exists, and a file that would drop "
+            "certbot's TLS blocks is refused), certbot runs if tls is on and there is no cert, and "
+            "every site is re-checked."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "project_dir": {"type": "string", "description": "Absolute path of the project holding deploy.json."},
+            "mode": {"type": "string", "enum": ["test", "apply"], "description": "'test' (default) changes nothing."},
+            "manifest": {"type": "object", "description": "Fields that override (or replace a missing) deploy.json."}},
+            "required": ["project_dir"], "additionalProperties": False},
+    },
+    {
+        "name": "deploy_rollback",
+        "title": "Put an app back to an earlier deploy",
+        "description": (
+            "Restore the app's code (and its systemd unit) from a backup deploy_app made, then restart "
+            "it and re-check every site. nginx is not touched. mode defaults to 'test', which lists the "
+            "backups and what would be restored; mode='apply' only after the user agreed."
+        ),
+        "inputSchema": {"type": "object", "properties": {
+            "project_dir": {"type": "string"},
+            "mode": {"type": "string", "enum": ["test", "apply"]},
+            "backup": {"type": "string", "description": "A backup path from the list. Default: the latest."},
+            "manifest": {"type": "object"}},
+            "required": ["project_dir"], "additionalProperties": False},
+    },
+]
+TOOLS.extend(DEPLOY_TOOLS)
+
+
+def _ctx():
+    return deploy.Ctx(ssh=ssh, ssh_parts=ssh_parts, health=health, healthy=healthy,
+                      apply_nginx=apply_nginx, load_config=load_config, paths=paths, log=log)
+
+
+def _dir_and_overrides(args):
+    pd = args.get("project_dir")
+    if not isinstance(pd, str) or not pd:
+        raise ValueError("project_dir is required")
+    ov = args.get("manifest")
+    if ov is not None and not isinstance(ov, dict):
+        raise ValueError("manifest must be an object")
+    return pd, ov
+
+
+def tool_deploy_app(args):
+    pd, ov = _dir_and_overrides(args)
+    mode = args.get("mode") or "test"
+    if mode == "test":
+        pl = deploy.plan(_ctx(), pd, ov)
+        text = deploy.format_plan(pl) + "\n\nmode=test — nothing was changed. " + (
+            "Fix the blockers first." if pl["problems"] else
+            "Call again with mode='apply' once the user agrees to this deploy.")
+        return {"content": [{"type": "text", "text": text}],
+                "structuredContent": {"applied": False, "problems": pl["problems"],
+                                      "steps": pl["steps"]}, "isError": bool(pl["problems"])}
+    if mode != "apply":
+        raise ValueError("mode must be 'test' or 'apply'")
+    return deploy.apply(_ctx(), pd, ov)
+
+
+def tool_deploy_rollback(args):
+    pd, ov = _dir_and_overrides(args)
+    return deploy.rollback_app(_ctx(), pd, args.get("mode") or "test", args.get("backup"), ov)
+
+
+HANDLERS = {"deploy_app": None, "deploy_rollback": None, "site_status": tool_site_status, "port_map": tool_port_map,
             "next_free_port": tool_next_free_port, "nginx_test": tool_nginx_test,
             "list_services": tool_list_services, "nginx_apply": tool_nginx_apply,
             "service_control": tool_service_control}
+HANDLERS["deploy_app"] = tool_deploy_app
+HANDLERS["deploy_rollback"] = tool_deploy_rollback
 
 # --------------------------------------------------------------------------- protocol
 
@@ -419,9 +552,9 @@ def handle(message):
                    "instructions": (
                        "This server acts on a live multi-site server. site_status, port_map, "
                        "next_free_port, nginx_test and list_services are read-only and safe. "
-                       "nginx_apply defaults to mode='test' and changes nothing; only pass "
-                       "mode='apply', or use service_control with an action other than status, "
-                       "when the user has agreed to that specific change.")})
+                       "nginx_apply, deploy_app and deploy_rollback default to mode='test' and "
+                       "change nothing; only pass mode='apply', or use service_control with an "
+                       "action other than status, when the user has agreed to that specific change.")})
     if method == "ping":
         return ok({})
     if method == "tools/list":

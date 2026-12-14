@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# fake runuser -u USER -- cmd...
+[ "$1" = -u ] && shift 2; [ "$1" = -- ] && shift; exec "$@"

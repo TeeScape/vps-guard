@@ -16,13 +16,25 @@ down at once. It makes the dangerous steps impossible to skip instead of merely 
 
 It defaults to `mode: "test"`, which writes nothing and just shows the diff.
 
+## Deploy an app with a way back
+
+`deploy_app` deploys a python, php or static project described by its `deploy.json`:
+snapshot every site → back up the app folder and unit → rsync → `.env` (piped, never shown) →
+venv/pip as the service user → unit → restart and wait until the app answers on `127.0.0.1:<port>`
+→ nginx through the same verify-and-roll-back path → certbot if needed → re-check every site.
+If the app does not come up, the old code and unit are restored and restarted.
+
+The default mode is a plan that changes nothing. It refuses to: take a port another process holds,
+overwrite a systemd unit someone tuned by hand, delete more than 10 files on the server, or write an
+nginx file that would drop certbot's HTTPS. `deploy_rollback` restores an earlier backup.
+
 ## Tools
 
 **Read-only, safe any time:** `site_status` (every site, HTTP code, cert expiry) ·
 `port_map` · `next_free_port` (checked against live sockets, not a stale README) ·
 `nginx_test` · `list_services`
 
-**Needs agreement:** `nginx_apply` (`mode: "apply"`) · `service_control` (`restart`/`start`/`stop`;
+**Needs agreement:** `nginx_apply`, `deploy_app`, `deploy_rollback` (`mode: "apply"`) · `service_control` (`restart`/`start`/`stop`;
 `status` is read-only and the default)
 
 ## Setup
@@ -42,9 +54,13 @@ Then edit it:
   "identity": "~/.ssh/id_ed25519",
   "ssh_alias": null,
   "port_range": [8000, 8999],
-  "health_timeout": 8
+  "health_timeout": 8,
+  "certbot_email": "you@example.com"
 }
 ```
+
+`certbot_email` is only needed for `deploy_app` with `tls`. Optional: `max_deletes` (default 10),
+`deploy_roots` (extra folders apps may live under), `paths` (override any server path).
 
 `ssh_alias` uses a `Host` entry from your `~/.ssh/config` instead of host/user/identity.
 
@@ -77,3 +93,9 @@ python3 /path/to/vps-guard/mcp/vps-guard-server.py
 ## License
 
 MIT
+
+## Develop
+
+```bash
+bash tests/run.sh   # fake ssh/systemctl/nginx; never touches a server
+```

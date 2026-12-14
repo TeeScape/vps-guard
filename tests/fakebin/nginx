@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+E="$FAKE_ROOT/etc/nginx/sites-enabled"
+case "${1:-}" in
+  -t) if grep -l BROKEN "$E"/* >/dev/null 2>&1; then echo "nginx: configuration file test failed"; exit 1; fi
+      echo "nginx: the configuration file syntax is ok"; echo "nginx: configuration file test is successful" ;;
+  -T) cat "$E"/* 2>/dev/null ;;
+esac

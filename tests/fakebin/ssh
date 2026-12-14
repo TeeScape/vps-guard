@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Fake ssh: drop options and the host, run the command locally.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-i|-p|-l|-F) shift 2 ;;
+    -*) shift ;;
+    *) shift; break ;;   # host
+  esac
+done
+if [ $# -eq 0 ] || { [ "$1" = bash ] && [ "${2:-}" = -s ]; }; then exec bash -s; fi
+exec sh -c "$*"
