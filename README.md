@@ -32,10 +32,28 @@ nginx file that would drop certbot's HTTPS. `deploy_rollback` restores an earlie
 
 **Read-only, safe any time:** `site_status` (every site, HTTP code, cert expiry) ·
 `port_map` · `next_free_port` (checked against live sockets, not a stale README) ·
-`nginx_test` · `list_services`
+`nginx_test` · `list_services` · `log_errors` (grouped errors, crashes/restarts, nginx upstream failures per site) · `http_stats` (5xx by path, broken links, probing IPs)
 
 **Needs agreement:** `nginx_apply`, `deploy_app`, `deploy_rollback` (`mode: "apply"`) · `service_control` (`restart`/`start`/`stop`;
 `status` is read-only and the default)
+
+## Read the logs without pulling them
+
+`log_errors` and `http_stats` send a small scanner to the server and run it there, so a day of journal
+(hundreds of MB) never crosses the wire; only the grouped summary comes back.
+
+```
+Services crashing / restarting:
+     10×  hifi.service — Failed with result 'timeout'  (12-14 01:51 → 12-14 20:19)
+Errors (most frequent first):
+     25×  nginx hifi.example.com  connect() failed (<n>: Connection refused) while connecting to upstream  @ http://127.0.0.1:8370
+      6×  hifi.service  FileNotFoundError: [Errno <n>] No such file or directory: '…'
+          at /home/deploy/hifi/app/server.py:1441 in get_library
+```
+
+Limits: nginx's default log format has no Host, so the shared `access.log` is not split by site
+(per-site logs are). nginx `error.log` times are local time without an offset, so one hour can be
+ambiguous on a DST change. A log rotated in the middle of a scan can be missed for that scan.
 
 ## Setup
 

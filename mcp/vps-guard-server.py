@@ -27,9 +27,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy  # noqa: E402
+import logwatch  # noqa: E402
 
 SERVER_NAME = "vps-guard"
-SERVER_VERSION = "0.2.0"
+SERVER_VERSION = "0.3.0"
 SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 LATEST_PROTOCOL = SUPPORTED_PROTOCOLS[0]
 
@@ -49,6 +50,7 @@ DEFAULT_PATHS = {
     "nginx_enabled": "/etc/nginx/sites-enabled",
     "letsencrypt_live": "/etc/letsencrypt/live",
     "backups": "/var/backups/vps-guard",
+    "nginx_logs": "/var/log/nginx",
 }
 
 
@@ -484,6 +486,7 @@ DEPLOY_TOOLS = [
     },
 ]
 TOOLS.extend(DEPLOY_TOOLS)
+TOOLS.extend(logwatch.TOOLS)
 
 
 def _ctx():
@@ -528,6 +531,8 @@ HANDLERS = {"deploy_app": None, "deploy_rollback": None, "site_status": tool_sit
             "service_control": tool_service_control}
 HANDLERS["deploy_app"] = tool_deploy_app
 HANDLERS["deploy_rollback"] = tool_deploy_rollback
+HANDLERS["log_errors"] = lambda a: logwatch.tool_log_errors(ssh, a, paths()["nginx_logs"])
+HANDLERS["http_stats"] = lambda a: logwatch.tool_http_stats(ssh, a, paths()["nginx_logs"])
 
 # --------------------------------------------------------------------------- protocol
 
@@ -551,7 +556,7 @@ def handle(message):
                    "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
                    "instructions": (
                        "This server acts on a live multi-site server. site_status, port_map, "
-                       "next_free_port, nginx_test and list_services are read-only and safe. "
+                       "next_free_port, nginx_test, list_services, log_errors and http_stats are read-only and safe. "
                        "nginx_apply, deploy_app and deploy_rollback default to mode='test' and "
                        "change nothing; only pass mode='apply', or use service_control with an "
                        "action other than status, when the user has agreed to that specific change.")})

@@ -1,6 +1,6 @@
 ---
 name: vps-guard
-description: Inspect and safely change a multi-site VPS — nginx configs, systemd services, ports, TLS certificates — without taking the other sites down. Use before picking a port for a new app, before and after any nginx change, when a site is down, when a certificate may be expiring, or when deploying. Triggers on "deploy", "nginx", "is the site up", "which port", "restart the service", "certificate expiring", "เว็บล่ม", "deploy ขึ้น VPS", "deploy แอป", "rollback", "พอร์ตไหนว่าง", "nginx พัง", "ต่ออายุ cert".
+description: Inspect and safely change a multi-site VPS — nginx configs, systemd services, ports, TLS certificates — without taking the other sites down. Use before picking a port for a new app, before and after any nginx change, when a site is down, when a certificate may be expiring, or when deploying. Triggers on "deploy", "nginx", "is the site up", "which port", "restart the service", "certificate expiring", "เว็บล่ม", "deploy ขึ้น VPS", "deploy แอป", "rollback", "พอร์ตไหนว่าง", "nginx พัง", "ต่ออายุ cert", "error log", "why is it 502", "ดู log", "ทำไม 502", "แอปล่มบ่อย".
 ---
 
 # VPS Guard
@@ -17,6 +17,8 @@ the dangerous steps impossible to skip rather than merely documented.
 | `next_free_port` | a port that is genuinely free **right now** — never take one from a README |
 | `nginx_test` | `nginx -t` on the live config |
 | `list_services` | systemd units; `failed_only` to find what is broken |
+| `log_errors` | what went wrong lately (`since` 30m…7d, optional `units`): tracebacks grouped by exception + the app's own frame, ERROR lines, services crashing/restarting, kernel OOM kills, nginx upstream failures per site. Bot probes nginx blocked and missing static files are summarised apart |
+| `http_stats` | traffic from the access logs: 5xx rate and 5xx by path, 4xx that are not bot probes, slow requests (if `$request_time` is logged), peak per minute, probing IPs |
 
 ## Needs the user's agreement first
 
@@ -81,5 +83,8 @@ for those set `"nginx": null` and change the parent site with `nginx_apply`.
 3. After any change, `site_status` again and report the before/after.
 4. Never edit nginx by hand over ssh when `nginx_apply` can do it — the hand path has no backup,
    no verification and no rollback.
-5. A 401 or 403 is a site that is **up**: several of these sites sit behind basic auth. Only a
+5. When a site is down or slow: `site_status`, then `log_errors` (since a little before it started), then
+   `http_stats`. Lead with crashes/restarts, then the most frequent error group and the file:line it
+   points at. Read the code there before suggesting a fix; do not restart a crash-looping service as a fix.
+6. A 401 or 403 is a site that is **up**: several of these sites sit behind basic auth. Only a
    5xx or no answer at all means broken.

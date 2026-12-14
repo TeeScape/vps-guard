@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.0 — 2026-12-14
+### Added
+- `log_errors`: journal + nginx error log for a window (30m–7d), grouped: Python tracebacks by exception
+  and the app's own frame (whether a traceback arrives one line per entry or in one message), ERROR /
+  priority ≤3 lines, systemd crash and restart messages, kernel OOM kills, nginx upstream failures grouped by
+  server block and upstream. Probes blocked by nginx rules/rate limits and missing static files are kept apart.
+- `http_stats`: access logs (current and rotated .gz in the window): 5xx rate and paths (ids and query strings
+  collapsed), 4xx that are not bot probes, slow requests when `$request_time` is logged, peak per minute,
+  probing IPs.
+- Both run a stdlib scanner on the server and return only the summary. Aggregation is bounded (20000 groups),
+  and the report says when it was truncated.
+- `/vps-guard:logs` command.
+### Fixed
+- Test fakes used pid 1 for the app's listener, so on Linux CI the owner check read the real init's cgroup.
+### Known limits
+- Rotation during a scan can miss part of one file; nginx error.log local times are ambiguous in a DST hour.
+
 ## 0.2.0 — 2026-12-14
 ### Added
 - `deploy_app`: deploy a python / php / static app from its `deploy.json`. Default mode is a plan that
