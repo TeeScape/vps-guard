@@ -10,7 +10,7 @@
     {
       "name": "vps-guard",
       "source": "./",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "description": "Make a multi-app VPS safe to change from an agent. Reads the ports actually in use before one is chosen, tests nginx before it is ever reloaded, and after a reload proves every site still answers — rolling the config back automatically when one does not. Deploys one app with a way back, and reads the logs on the server to say what is crashing and why. Read-only by default; connection details stay in your own config file and no credentials are stored.",
       "author": {
         "name": "Teerapol Kittikanjanaruk"

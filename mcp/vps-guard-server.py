@@ -28,9 +28,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy  # noqa: E402
 import logwatch  # noqa: E402
+import dbbackup  # noqa: E402
 
 SERVER_NAME = "vps-guard"
-SERVER_VERSION = "0.3.0"
+SERVER_VERSION = "0.4.0"
 SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 LATEST_PROTOCOL = SUPPORTED_PROTOCOLS[0]
 
@@ -51,6 +52,7 @@ DEFAULT_PATHS = {
     "letsencrypt_live": "/etc/letsencrypt/live",
     "backups": "/var/backups/vps-guard",
     "nginx_logs": "/var/log/nginx",
+    "db_backups": "/var/backups/vps-guard/db",
 }
 
 
@@ -487,6 +489,7 @@ DEPLOY_TOOLS = [
 ]
 TOOLS.extend(DEPLOY_TOOLS)
 TOOLS.extend(logwatch.TOOLS)
+TOOLS.extend(dbbackup.TOOLS)
 
 
 def _ctx():
@@ -533,6 +536,10 @@ HANDLERS["deploy_app"] = tool_deploy_app
 HANDLERS["deploy_rollback"] = tool_deploy_rollback
 HANDLERS["log_errors"] = lambda a: logwatch.tool_log_errors(ssh, a, paths()["nginx_logs"])
 HANDLERS["http_stats"] = lambda a: logwatch.tool_http_stats(ssh, a, paths()["nginx_logs"])
+# "db" in the config can override bins / db_roots / backup_roots (the tests point them at fakes).
+HANDLERS["backup_status"] = lambda a: dbbackup.tool_backup_status(ssh, a, paths(), load_config().get("db"))
+HANDLERS["backup_run"] = lambda a: dbbackup.tool_backup_run(ssh, a, paths(), load_config().get("db"))
+HANDLERS["backup_verify"] = lambda a: dbbackup.tool_backup_verify(ssh, a, paths(), load_config().get("db"))
 
 # --------------------------------------------------------------------------- protocol
 
@@ -556,10 +563,10 @@ def handle(message):
                    "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
                    "instructions": (
                        "This server acts on a live multi-site server. site_status, port_map, "
-                       "next_free_port, nginx_test, list_services, log_errors and http_stats are read-only and safe. "
-                       "nginx_apply, deploy_app and deploy_rollback default to mode='test' and "
+                       "next_free_port, nginx_test, list_services, log_errors, http_stats, backup_status and backup_verify (without restore) are read-only and safe. "
+                       "nginx_apply, deploy_app, deploy_rollback and backup_run default to mode='test' and "
                        "change nothing; only pass mode='apply', or use service_control with an "
-                       "action other than status, when the user has agreed to that specific change.")})
+                       "action other than status, or backup_verify with restore=true, when the user has agreed to that specific change.")})
     if method == "ping":
         return ok({})
     if method == "tools/list":

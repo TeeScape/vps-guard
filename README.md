@@ -32,9 +32,10 @@ nginx file that would drop certbot's HTTPS. `deploy_rollback` restores an earlie
 
 **Read-only, safe any time:** `site_status` (every site, HTTP code, cert expiry) ·
 `port_map` · `next_free_port` (checked against live sockets, not a stale README) ·
-`nginx_test` · `list_services` · `log_errors` (grouped errors, crashes/restarts, nginx upstream failures per site) · `http_stats` (5xx by path, broken links, probing IPs)
+`nginx_test` · `list_services` · `log_errors` (grouped errors, crashes/restarts, nginx upstream failures per site) · `http_stats` (5xx by path, broken links, probing IPs) · `backup_status` (every DB and whether a usable recent backup exists) ·
+`backup_verify` (file check)
 
-**Needs agreement:** `nginx_apply`, `deploy_app`, `deploy_rollback` (`mode: "apply"`) · `service_control` (`restart`/`start`/`stop`;
+**Needs agreement:** `backup_run` and `backup_verify restore=true` · `nginx_apply`, `deploy_app`, `deploy_rollback` (`mode: "apply"`) · `service_control` (`restart`/`start`/`stop`;
 `status` is read-only and the default)
 
 ## Read the logs without pulling them
@@ -50,6 +51,26 @@ Errors (most frequent first):
       6×  hifi.service  FileNotFoundError: [Errno <n>] No such file or directory: '…'
           at /home/deploy/hifi/app/server.py:1441 in get_library
 ```
+
+## Database backups that are proven, not assumed
+
+`backup_status` finds every MariaDB/PostgreSQL database and every SQLite file under the app roots, then
+looks for backups anywhere (`/var/backups`, `/root/backups`, the app folders, `/opt`, `/srv`, tar.gz app
+archives) and matches them **by what the dump says it contains** (`Database:` header, `pg_restore -l`
+dbname), so existing cron/timer backups count. The newest backup of each DB is read to the end: a cut-off
+dump shows as BROKEN, not as covered.
+
+`backup_run` (`targets: ["uncovered"]`, test first) dumps what is missing: `mariadb-dump
+--single-transaction`, `pg_dump -Fc`, SQLite online backup API, zstd, `0600` in a `0700` folder, checked after
+writing. `backup_verify restore=true` loads a dump into `vg_verify_<random>` as a scratch user that can only
+reach that database (PostgreSQL: a scratch login over 127.0.0.1), counts tables, drops it. Dumps that contain
+`DROP DATABASE`, role/user changes, `SET GLOBAL`, `COPY … PROGRAM` or psql shell commands are refused.
+
+Limits: the restore test runs on the production database server (it needs disk and CPU there; it checks free
+space on the data directory first, by estimate). If the server does not allow a TCP password login for the
+scratch role, PostgreSQL falls back to an admin session with the role fixed to the scratch role. Backups over
+2 GiB are not read to the end in `backup_status`. A tar.gz member counts as a backup of the SQLite file with
+the same name without an integrity check (run `backup_verify` on it).
 
 Limits: nginx's default log format has no Host, so the shared `access.log` is not split by site
 (per-site logs are). nginx `error.log` times are local time without an offset, so one hour can be

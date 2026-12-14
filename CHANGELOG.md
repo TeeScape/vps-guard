@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — 2026-12-15
+### Added
+- `backup_status`: inventory of MariaDB, PostgreSQL and SQLite databases, each matched to its newest backup by
+  dump content (also tar.gz app archives and this tool's own runs); the newest one is checked to the end, so a
+  cut-off dump is BROKEN, not covered. Free disk and a warning above 90%.
+- `backup_run` (test/apply): dumps uncovered or named databases into `/var/backups/vps-guard/db/<run>/`
+  (`0700`, files `0600`, zstd), refuses below the disk reserve, skips DBs over `max_size_mb` unless named,
+  prunes only its own marked runs older than `keep_days`, never the newest.
+- `backup_verify`: full-read file check; `restore: true` loads into a scratch database as a scratch
+  user/role and drops both; refuses dumps that reach outside one database.
+- `/vps-guard:backup` command.
+
 ## 0.3.0 — 2026-12-14
 ### Added
 - `log_errors`: journal + nginx error log for a window (30m–7d), grouped: Python tracebacks by exception

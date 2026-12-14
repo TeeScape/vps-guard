@@ -1,6 +1,6 @@
 ---
 name: vps-guard
-description: Inspect and safely change a multi-site VPS — nginx configs, systemd services, ports, TLS certificates — without taking the other sites down. Use before picking a port for a new app, before and after any nginx change, when a site is down, when a certificate may be expiring, or when deploying. Triggers on "deploy", "nginx", "is the site up", "which port", "restart the service", "certificate expiring", "เว็บล่ม", "deploy ขึ้น VPS", "deploy แอป", "rollback", "พอร์ตไหนว่าง", "nginx พัง", "ต่ออายุ cert", "error log", "why is it 502", "ดู log", "ทำไม 502", "แอปล่มบ่อย".
+description: Inspect and safely change a multi-site VPS — nginx configs, systemd services, ports, TLS certificates — without taking the other sites down. Use before picking a port for a new app, before and after any nginx change, when a site is down, when a certificate may be expiring, or when deploying. Triggers on "deploy", "nginx", "is the site up", "which port", "restart the service", "certificate expiring", "เว็บล่ม", "deploy ขึ้น VPS", "deploy แอป", "rollback", "พอร์ตไหนว่าง", "nginx พัง", "ต่ออายุ cert", "error log", "why is it 502", "ดู log", "ทำไม 502", "แอปล่มบ่อย", "backup", "database backup", "สำรองฐานข้อมูล", "แบ็กอัพ DB", "กู้คืนได้ไหม".
 ---
 
 # VPS Guard
@@ -18,6 +18,8 @@ the dangerous steps impossible to skip rather than merely documented.
 | `nginx_test` | `nginx -t` on the live config |
 | `list_services` | systemd units; `failed_only` to find what is broken |
 | `log_errors` | what went wrong lately (`since` 30m…7d, optional `units`): tracebacks grouped by exception + the app's own frame, ERROR lines, services crashing/restarting, kernel OOM kills, nginx upstream failures per site. Bot probes nginx blocked and missing static files are summarised apart |
+| `backup_status` | every MariaDB / PostgreSQL database and SQLite file, matched to its newest backup anywhere on the box (by dump content, not file name): no backup, broken (cut-off dump), stale, ok; plus free disk |
+| `backup_verify` (restore off) | decompress/render each backup file fully, end-of-dump marker, table count; SQLite: integrity_check |
 | `http_stats` | traffic from the access logs: 5xx rate and 5xx by path, 4xx that are not bot probes, slow requests (if `$request_time` is logged), peak per minute, probing IPs |
 
 ## Needs the user's agreement first
@@ -29,6 +31,14 @@ file, writes the new one, runs `nginx -t`, and **if the test fails it restores t
 never reloads**. If it passes, it reloads, re-checks every site, and **if any site that was
 healthy has stopped answering it restores the backup, reloads again, and tells you which site
 broke**. Report that rollback to the user plainly — it means the config was wrong.
+
+**`backup_run`** defaults to `mode: "test"` (plan + disk check, writes nothing). `mode: "apply"` writes
+dumps into `/var/backups/vps-guard/db/<run>/` — only after the user agreed. The disk is the limit: it
+refuses below the reserve, skips databases over `max_size_mb` unless named, and prunes only its own runs.
+
+**`backup_verify` with `restore: true`** creates a scratch database + scratch user/role on the live
+database server, loads the dump as that user, counts tables, drops both. Ask first; say it is a
+write to the database server even though nothing else is touched.
 
 **`service_control`** defaults to `action: "status"`, which is read-only. `restart`, `start` and
 `stop` act on production and are only for a unit the user has named.
