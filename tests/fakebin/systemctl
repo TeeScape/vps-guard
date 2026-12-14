@@ -24,6 +24,6 @@ case "$cmd" in
     echo inactive > "$S/$unit"
     for p in "$S"/port-*; do [ -f "$p" ] && [ "$(cat "$p")" = "$unit" ] && rm -f "$p"; done ;;
   status) echo "fake status $unit" ;;
-  show) u="${@: -1}"; [ "$(cat "$S/$u" 2>/dev/null)" = active ] && echo 1 || echo 0 ;;
+  show) u="${@: -1}"; [ "$(cat "$S/$u" 2>/dev/null)" = active ] && echo 2147480001 || echo 0 ;;
 esac
 exit 0

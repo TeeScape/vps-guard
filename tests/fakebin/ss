@@ -2,7 +2,7 @@
 for p in "$FAKE_ROOT"/state/port-*; do
   [ -f "$p" ] || continue
   n=${p##*port-}; who=$(cat "$p")
-  # a unit we started gets pid 1 (= its MainPID in the fake systemctl); anything else is a stranger
-  pid=999999; [ "$(cat "$FAKE_ROOT/state/$who" 2>/dev/null)" = active ] && pid=1
+  # pids that cannot exist, so no real /proc/<pid>/cgroup is ever consulted; a unit we started gets the fake MainPID (= its MainPID in the fake systemctl); anything else is a stranger
+  pid=2147480002; [ "$(cat "$FAKE_ROOT/state/$who" 2>/dev/null)" = active ] && pid=2147480001
   printf 'LISTEN 0 4096 127.0.0.1:%s 0.0.0.0:* users:(("%s",pid=%s,fd=3))\n' "$n" "$who" "$pid"
 done
