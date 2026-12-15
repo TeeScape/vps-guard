@@ -20,6 +20,8 @@ the dangerous steps impossible to skip rather than merely documented.
 | `log_errors` | what went wrong lately (`since` 30m…7d, optional `units`): tracebacks grouped by exception + the app's own frame, ERROR lines, services crashing/restarting, kernel OOM kills, nginx upstream failures per site. Bot probes nginx blocked and missing static files are summarised apart |
 | `backup_status` | every MariaDB / PostgreSQL database and SQLite file, matched to its newest backup anywhere on the box (by dump content, not file name): no backup, broken (cut-off dump), stale, ok; plus free disk |
 | `backup_verify` (restore off) | decompress/render each backup file fully, end-of-dump marker, table count; SQLite: integrity_check |
+| `smoke_check` | screenshot every site with local headless Chrome and compare with its baseline: SAME / CHANGED (with diff image — Read it) / BLANK / FAILED / NEW. Run after a deploy or nginx change. A first screenshot becomes the baseline |
+| `smoke_accept` | after the user confirms a CHANGED page is intended: make that run the new baseline for those sites (local files only) |
 | `http_stats` | traffic from the access logs: 5xx rate and 5xx by path, 4xx that are not bot probes, slow requests (if `$request_time` is logged), peak per minute, probing IPs |
 
 ## Needs the user's agreement first
@@ -90,7 +92,8 @@ for those set `"nginx": null` and change the parent site with `nginx_apply`.
    otherwise a pre-existing failure gets blamed on your change.
 2. For a new app: `next_free_port`, write `deploy.json`, run `deploy_app` (plan), show the user the
    plan, and only then apply.
-3. After any change, `site_status` again and report the before/after.
+3. After any change, `site_status` again and report the before/after; after a deploy also `smoke_check`
+   and look at every diff image before calling it done.
 4. Never edit nginx by hand over ssh when `nginx_apply` can do it — the hand path has no backup,
    no verification and no rollback.
 5. When a site is down or slow: `site_status`, then `log_errors` (since a little before it started), then

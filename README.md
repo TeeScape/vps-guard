@@ -33,7 +33,9 @@ nginx file that would drop certbot's HTTPS. `deploy_rollback` restores an earlie
 **Read-only, safe any time:** `site_status` (every site, HTTP code, cert expiry) ·
 `port_map` · `next_free_port` (checked against live sockets, not a stale README) ·
 `nginx_test` · `list_services` · `log_errors` (grouped errors, crashes/restarts, nginx upstream failures per site) · `http_stats` (5xx by path, broken links, probing IPs) · `backup_status` (every DB and whether a usable recent backup exists) ·
-`backup_verify` (file check)
+`backup_verify` (file check) · `smoke_check` (screenshot every site, compare with its baseline — runs locally)
+
+**Local only:** `smoke_accept` (new baseline images)
 
 **Needs agreement:** `backup_run` and `backup_verify restore=true` · `nginx_apply`, `deploy_app`, `deploy_rollback` (`mode: "apply"`) · `service_control` (`restart`/`start`/`stop`;
 `status` is read-only and the default)
@@ -51,6 +53,14 @@ Errors (most frequent first):
       6×  hifi.service  FileNotFoundError: [Errno <n>] No such file or directory: '…'
           at /home/deploy/hifi/app/server.py:1441 in get_library
 ```
+
+## Did the deploy break a page?
+
+`smoke_check` opens every site in local headless Chrome, screenshots the first screen and compares it
+with the accepted baseline: `CHANGED 63.0%` with a diff image (changed areas in red), `BLANK` for a white
+screen or a loader that never finishes, `FAILED` when Chrome got nothing. Run it after a deploy; when a
+change was intended, `smoke_accept` makes it the new baseline. Needs Chrome/Chromium on this machine
+(`"smoke": {"chrome": "/path"}` if it is not in the usual place).
 
 ## Database backups that are proven, not assumed
 

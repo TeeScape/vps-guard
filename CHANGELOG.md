@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 — 2026-12-15
+### Added
+- `smoke_check`: screenshots every site nginx serves (plus configured `urls`) with local headless Chrome and
+  compares each with its accepted baseline on a 20px grid: SAME / CHANGED (share of the page that differs,
+  a diff image with changed cells in red, HTTP code now vs baseline) / BLANK (one flat colour: stuck loader,
+  white screen) / FAILED / NEW. A first non-blank screenshot becomes the baseline. Local only; keeps the
+  last 10 runs in `~/.vps-guard/smoke`.
+- `smoke_accept`: make a run's screenshots the new baseline for named sites after an intended change.
+- `/vps-guard:smoke` command. Config key `"smoke"` (chrome, width, height, scale, wait_ms, threshold,
+  exclude, urls, parallel, keep_runs).
+### Known limits
+- Only the first screen (1280x800 at half scale) is compared. Pages with carousels, live prices or ads can
+  show as CHANGED; raise `threshold` or `exclude` them. A page that needs longer than `wait_ms` to render
+  shows as BLANK. A check running while another session accepts a baseline may compare against either version.
+
 ## 0.4.0 — 2026-12-15
 ### Added
 - `backup_status`: inventory of MariaDB, PostgreSQL and SQLite databases, each matched to its newest backup by
